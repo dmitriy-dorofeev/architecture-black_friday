@@ -1,0 +1,61 @@
+name: black-friday-sharding
+
+services:
+  config-server:
+    image: mongo:7.0
+    command: ["mongod", "--configsvr", "--replSet", "config-rs", "--bind_ip_all", "--port", "27017"]
+    volumes:
+      - config-data:/data/db
+    healthcheck: &config-healthcheck
+      test: ["CMD", "mongosh", "--quiet", "--port", "27017", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  shard-a-1:
+    image: mongo:7.0
+    command: ["mongod", "--shardsvr", "--replSet", "shard-a", "--bind_ip_all", "--port", "27018"]
+    volumes:
+      - shard-a-1-data:/data/db
+    healthcheck: &shard-healthcheck
+      test: ["CMD", "mongosh", "--quiet", "--port", "27018", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  shard-b-1:
+    image: mongo:7.0
+    command: ["mongod", "--shardsvr", "--replSet", "shard-b", "--bind_ip_all", "--port", "27018"]
+    volumes:
+      - shard-b-1-data:/data/db
+    healthcheck: *shard-healthcheck
+
+  mongos:
+    image: mongo:7.0
+    command: ["mongos", "--configdb", "config-rs/config-server:27017", "--bind_ip_all", "--port", "27017"]
+    depends_on:
+      config-server:
+        condition: service_healthy
+      shard-a-1:
+        condition: service_healthy
+      shard-b-1:
+        condition: service_healthy
+    healthcheck: *config-healthcheck
+
+  api:
+    image: kazhem/pymongo_api:1.0.0
+    depends_on:
+      mongos:
+        condition: service_started
+    ports:
+      - "8080:8080"
+    environment:
+      MONGODB_URL: mongodb://mongos:27017
+      MONGODB_DATABASE_NAME: somedb
+
+volumes:
+  config-data:
+  shard-a-1-data:
+  shard-b-1-data:
